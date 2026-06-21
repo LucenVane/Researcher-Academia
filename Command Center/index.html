@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Project Olympia</title>
+<meta name="description" content="Project Olympia — institutional command center for lifelong research and learning.">
+
+<!-- Self-contained: fonts loaded from CDN (graceful fallback to system fonts if offline) -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/dist/tabler-icons.min.css">
+
+<style>
+/* ============================================================
+   PROJECT OLYMPIA — DESIGN SYSTEM
+   Rams-derived industrial functionalism (Braun/Siemens discipline)
+   + Apple-grade interaction clarity. One typeface, one accent,
+   flat surfaces, hairline structure, nothing decorative.
+   ============================================================ */
+
+:root[data-theme="light"]{
+  --bg: #F6F4EF;
+  --surface: #FFFFFF;
+  --surface-alt: #EFECE4;
+  --surface-sunken: #E9E5DC;
+  --border: rgba(28,27,25,0.11);
+  --border-strong: rgba(28,27,25,0.20);
+  --text: #1C1B19;
+  --text-secondary: #5B584F;
+  --text-tertiary: #8C887C;
+  --signal: #C8460A;
+  --signal-soft: #C8460A14;
+  --success: #1E6E3C;
+  --success-bg: #E3F1E6;
+  --danger: #A4222A;
+  --danger-bg: #F8E6E5;
+  --shadow: none;
+  --rail-bg: #1C1B19;
+  --rail-text: #EFECE4;
+  --rail-text-dim: #9C988C;
+  --rail-active: #C8460A;
+}
+:root[data-theme="dark"]{
+  --bg: #131210;
+  --surface: #1B1A17;
+  --surface-alt: #211F1B;
+  --surface-sunken: #0F0E0C;
+  --border: rgba(239,236,228,0.10);
+  --border-strong: rgba(239,236,228,0.18);
+  --text: #EFECE4;
+  --text-secondary: #ABA79B;
+  --text-tertiary: #75726A;
+  --signal: #E0653A;
+  --signal-soft: #E0653A1A;
+  --success: #5FB97D;
+  --success-bg: #18271C;
+  --danger: #E0747A;
+  --danger-bg: #2A1717;
+  --shadow: none;
+  --rail-bg: #0F0E0C;
+  --rail-text: #EFECE4;
+  --rail-text-dim: #75726A;
+  --rail-active: #E0653A;
+}
+
+*{ box-sizing: border-box; margin:0; padding:0; }
+html{ -webkit-text-size-adjust: 100%; }
+body{
+  font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+.mono{ font-family: 'IBM Plex Mono', 'SF Mono', monospace; }
+::selection{ background: var(--signal-soft); }
+button{ font-family: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+a{ color: inherit; text-decoration: none; }
+input, textarea, select{ font-family: inherit; color: var(--text); }
+textarea::placeholder, input::placeholder{ color: var(--text-tertiary); }
+
+/* ---------------- layout shell ---------------- */
+.app{ display: flex; min-height: 100vh; }
+
+.rail{
+  width: 248px; flex-shrink: 0; background: var(--rail-bg); color: var(--rail-text);
+  display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh; overflow-y: auto;
+  border-right: 1px solid rgba(255,255,255,0.06);
+}
+.rail-brand{
+  padding: 22px 20px 18px; border-bottom: 1px solid rgba(255,255,255,0.08);
+}
+.rail-brand-mark{
+  width: 34px; height: 34px; border-radius: 8px; background: var(--rail-active);
+  display: flex; align-items: center; justify-content: center; margin-bottom: 12px;
+}
+.rail-brand-mark i{ color: #fff; font-size: 17px; }
+.rail-brand-title{ font-size: 14.5px; font-weight: 600; letter-spacing: -0.01em; }
+.rail-brand-sub{ font-size: 10.5px; color: var(--rail-text-dim); letter-spacing: 0.04em; text-transform: uppercase; margin-top: 2px; }
+
+.rail-section{ padding: 14px 12px 6px; }
+.rail-label{ font-size: 9.5px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; color: var(--rail-text-dim); padding: 0 8px 8px; }
+
+.rail-link{
+  display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 8px;
+  font-size: 13px; font-weight: 500; color: var(--rail-text-dim); width: 100%; border: none; background: transparent;
+  text-align: left; transition: background 0.12s ease, color 0.12s ease;
+}
+.rail-link:hover{ background: rgba(255,255,255,0.06); color: var(--rail-text); }
+.rail-link.active{ background: rgba(224,80,16,0.16); color: #fff; }
+.rail-link .ti{ font-size: 16px; flex-shrink: 0; width: 18px; text-align: center; }
+.rail-link .num{ font-size: 9.5px; color: var(--rail-text-dim); margin-left: auto; font-family: 'IBM Plex Mono', monospace; }
+.rail-link.active .num{ color: rgba(255,255,255,0.55); }
+
+.rail-divider{ height: 1px; background: rgba(255,255,255,0.08); margin: 10px 16px; }
+
+.rail-footer{ margin-top: auto; padding: 14px 16px 18px; }
+
+/* the mode dial — a tactile rocker switch, not an icon button */
+.mode-dial{
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.10); border-radius: 11px;
+  padding: 9px 12px; width: 100%;
+}
+.mode-dial-label{ font-size: 11px; color: var(--rail-text-dim); font-weight: 500; }
+.mode-dial-switch{
+  position: relative; width: 42px; height: 22px; border-radius: 20px;
+  background: rgba(255,255,255,0.14); border: none; flex-shrink: 0;
+  transition: background 0.18s ease;
+}
+.mode-dial-switch[data-on="true"]{ background: var(--rail-active); }
+.mode-dial-knob{
+  position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%;
+  background: #fff; transition: transform 0.18s cubic-bezier(0.34,1.4,0.64,1);
+  box-shadow: 0 1px 2px rgba(0,0,0,0.3);
+}
+.mode-dial-switch[data-on="true"] .mode-dial-knob{ transform: translateX(20px); }
+
+/* ---------------- main content area ---------------- */
+.main{ flex: 1; min-width: 0; }
+.topbar{
+  display: none; /* shown on mobile */
+  align-items: center; justify-content: space-between; padding: 14px 16px;
+  background: var(--rail-bg); color: var(--rail-text); position: sticky; top: 0; z-index: 50;
+}
+.topbar-title{ font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 9px; }
+.topbar-burger{ background: transparent; border: none; color: var(--rail-text); padding: 6px; }
+
+.content{ max-width: 880px; margin: 0 auto; padding: 40px 32px 100px; }
+.content.wide{ max-width: 980px; }
+
+/* ---------------- shared UI atoms ---------------- */
+.eyebrow{ font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-tertiary); margin-bottom: 8px; }
+.page-title{ font-size: 26px; font-weight: 700; letter-spacing: -0.02em; margin-bottom: 6px; }
+.page-sub{ font-size: 14px; color: var(--text-secondary); margin-bottom: 28px; line-height: 1.5; max-width: 560px; }
+
+.card{ background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+.card-pad{ padding: 16px; }
+
+.btn{
+  display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 500;
+  padding: 9px 15px; border-radius: 9px; border: 1px solid var(--border-strong); background: transparent; color: var(--text);
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.btn:hover{ background: var(--surface-alt); }
+.btn-primary{ background: var(--signal); border-color: var(--signal); color: #fff; }
+.btn-primary:hover{ opacity: 0.9; background: var(--signal); }
+.btn-sm{ padding: 6px 11px; font-size: 11.5px; }
+.btn:disabled{ opacity: 0.4; cursor: not-allowed; }
+
+.field-input{
+  width: 100%; background: var(--surface-alt); border: 1px solid var(--border); border-radius: 9px;
+  padding: 10px 12px; font-size: 13px; color: var(--text); line-height: 1.55; outline: none; resize: vertical;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+.field-input:focus{ border-color: var(--signal); background: var(--surface); }
+.field-input:read-only, .field-input:disabled{ opacity: 0.75; cursor: not-allowed; }
+.field-label{ font-size: 10.5px; color: var(--text-tertiary); display: block; margin-bottom: 5px; letter-spacing: 0.02em; }
+
+.section-head{ margin: 30px 0 13px; }
+.section-head h2{ font-size: 15px; font-weight: 600; letter-spacing: -0.005em; }
+.section-head .sub{ font-size: 11.5px; color: var(--text-tertiary); margin-top: 2px; }
+
+.tag{ font-size: 9.5px; font-weight: 600; letter-spacing: 0.05em; padding: 2px 7px; border-radius: 5px; }
+
+.hairline{ height: 1px; background: var(--border); margin: 24px 0; }
+
+/* search */
+.search-box{
+  display: flex; align-items: center; gap: 9px; background: var(--surface-alt); border: 1px solid var(--border);
+  border-radius: 10px; padding: 9px 13px; margin-bottom: 18px;
+}
+.search-box input{ flex: 1; background: transparent; border: none; outline: none; font-size: 13px; }
+.search-box i{ color: var(--text-tertiary); font-size: 15px; }
+
+/* document reader */
+.doc-toc{ display: flex; flex-direction: column; gap: 3px; margin-bottom: 6px; }
+.doc-toc-item{
+  display: flex; align-items: center; gap: 9px; padding: 8px 11px; border-radius: 8px; font-size: 12.5px;
+  color: var(--text-secondary); border: none; background: transparent; text-align: left; width: 100%;
+}
+.doc-toc-item:hover{ background: var(--surface-alt); color: var(--text); }
+.doc-toc-item.current{ background: var(--signal-soft); color: var(--signal); font-weight: 500; }
+
+.doc-section{ scroll-margin-top: 24px; padding: 22px 0; border-bottom: 1px solid var(--border); }
+.doc-section:last-child{ border-bottom: none; }
+.doc-section h3{ font-size: 16.5px; font-weight: 600; margin-bottom: 11px; letter-spacing: -0.01em; }
+.doc-section .body{ font-size: 13.5px; line-height: 1.75; color: var(--text-secondary); white-space: pre-line; }
+.doc-section .links{ margin-top: 14px; display: flex; flex-direction: column; gap: 6px; }
+.doc-link{
+  display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--signal); font-weight: 500;
+  padding: 7px 0;
+}
+.doc-link i{ font-size: 13px; }
+
+.doc-grid{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 8px; }
+.doc-card{
+  display: block; padding: 16px; border-radius: 13px; border: 1px solid var(--border); background: var(--surface);
+  transition: border-color 0.12s ease;
+}
+.doc-card:hover{ border-color: var(--border-strong); }
+.doc-card-num{ font-size: 10px; color: var(--text-tertiary); font-family: 'IBM Plex Mono', monospace; margin-bottom: 10px; }
+.doc-card-icon{ width: 32px; height: 32px; border-radius: 9px; display: flex; align-items: center; justify-content: center; margin-bottom: 12px; }
+.doc-card-icon i{ font-size: 16px; color: #fff; }
+.doc-card-title{ font-size: 14px; font-weight: 600; margin-bottom: 4px; }
+.doc-card-sub{ font-size: 11.5px; color: var(--text-tertiary); margin-bottom: 10px; }
+.doc-card-summary{ font-size: 12px; color: var(--text-secondary); line-height: 1.55; }
+
+/* pillar chips */
+.pillar-chip-row{ display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 8px; }
+.pillar-chip{
+  display: flex; align-items: center; gap: 9px; padding: 12px 13px; border-radius: 12px;
+  border: 1.5px solid var(--border); background: var(--surface); text-align: left; transition: all 0.15s cubic-bezier(0.2,0.8,0.2,1);
+}
+.pillar-chip:active{ transform: scale(0.97); }
+.pillar-chip-icon{ width: 26px; height: 26px; border-radius: 8px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: var(--surface-alt); color: var(--text-tertiary); }
+.pillar-chip-icon i{ font-size: 14px; }
+.pillar-chip-tag{ font-size: 9.5px; font-weight: 500; color: var(--text-tertiary); letter-spacing: 0.04em; }
+.pillar-chip-name{ font-size: 12.5px; font-weight: 500; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.method-tile{
+  display: flex; align-items: flex-start; gap: 8px; padding: 11px 12px; border-radius: 11px;
+  border: 1px solid var(--border); background: var(--surface); text-align: left;
+}
+.method-tile i{ font-size: 15px; margin-top: 1px; color: var(--text-tertiary); }
+.method-tile .name{ font-size: 11.5px; font-weight: 500; color: var(--text); }
+.method-tile .desc{ font-size: 10px; color: var(--text-tertiary); line-height: 1.4; margin-top: 1px; }
+
+.gate-row{
+  display: flex; align-items: flex-start; gap: 11px; padding: 11px 14px; border-radius: 11px; text-align: left;
+  border: 1px solid var(--border); background: var(--surface); width: 100%;
+}
+.gate-check{
+  width: 17px; height: 17px; border-radius: 5px; border: 1.5px solid var(--border-strong); flex-shrink: 0; margin-top: 2px;
+  display: flex; align-items: center; justify-content: center;
+}
+.gate-row.done{ border-color: var(--success); background: var(--success-bg); }
+.gate-row.done .gate-check{ background: var(--success); border-color: var(--success); }
+.gate-row.done .gate-check i{ color: #fff; font-size: 11px; }
+
+.empty-state{ border: 1.5px dashed var(--border); border-radius: 14px; padding: 30px 20px; text-align: center; }
+.empty-state i{ font-size: 20px; color: var(--text-tertiary); }
+.empty-state .t1{ font-size: 13px; color: var(--text-secondary); margin-top: 8px; }
+.empty-state .t2{ font-size: 11.5px; color: var(--text-tertiary); margin-top: 2px; }
+
+/* date-locked field — visually distinct so it reads as system fact, not input */
+.locked-date{
+  display: flex; align-items: center; gap: 9px; background: var(--surface-sunken); border: 1px solid var(--border);
+  border-radius: 9px; padding: 10px 12px;
+}
+.locked-date i{ color: var(--text-tertiary); font-size: 14px; }
+.locked-date .val{ font-size: 13px; font-weight: 500; font-family: 'IBM Plex Mono', monospace; }
+.locked-date .note{ font-size: 9.5px; color: var(--text-tertiary); margin-left: auto; }
+
+.status-bar{
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+  padding: 14px 18px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-alt); margin-top: 24px;
+}
+.status-text{ font-size: 12px; color: var(--text-secondary); }
+.status-text strong{ color: var(--text); font-weight: 600; }
+.save-indicator{ font-size: 11px; display: flex; align-items: center; gap: 4px; }
+
+.archive-row{
+  display: flex; align-items: center; justify-content: space-between; padding: 12px 16px;
+  border-bottom: 1px solid var(--border); cursor: pointer;
+}
+.archive-row:hover{ background: var(--surface-alt); }
+.archive-row:last-child{ border-bottom: none; }
+
+.fs-status{
+  display: flex; align-items: center; gap: 8px; font-size: 12px; padding: 10px 13px; border-radius: 9px;
+  background: var(--surface-alt); border: 1px solid var(--border); margin-bottom: 10px;
+}
+.fs-status.ok{ color: var(--success); background: var(--success-bg); border-color: transparent; }
+.fs-status.warn{ color: var(--text-secondary); }
+
+::-webkit-scrollbar{ width: 7px; height: 7px; }
+::-webkit-scrollbar-thumb{ background: var(--border-strong); border-radius: 4px; }
+.rail::-webkit-scrollbar-thumb{ background: rgba(255,255,255,0.14); }
+
+/* ---------------- responsive ---------------- */
+@media (max-width: 880px){
+  .doc-grid{ grid-template-columns: 1fr; }
+}
+@media (max-width: 760px){
+  .rail{ position: fixed; left: -260px; top: 0; z-index: 100; transition: left 0.22s ease; box-shadow: 2px 0 24px rgba(0,0,0,0.25); }
+  .rail.open{ left: 0; }
+  .topbar{ display: flex; }
+  .content{ padding: 24px 16px 90px; }
+  .page-title{ font-size: 22px; }
+  .doc-card-icon{ margin-bottom: 9px; }
+  .scrim{ display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.4); z-index: 90; }
+  .scrim.open{ display: block; }
+}
+@media (min-width: 761px){
+  .scrim{ display: none !important; }
+  .topbar-burger{ display: none; }
+}
+</style>
+</head>
+<body data-theme="light">
+<!-- theme set immediately via inline script before paint, to avoid flash -->
+<script>
+  (function(){
+    var saved = localStorage.getItem('olympia.theme');
+    var theme = saved ? JSON.parse(saved) : (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    document.body.setAttribute('data-theme', theme);
+  })();
+</script>
+
+<div id="scrim" class="scrim"></div>
+
+<div class="app">
+  <nav class="rail" id="rail">
+    <div class="rail-brand">
+      <div class="rail-brand-mark"><i class="ti ti-stamp"></i></div>
+      <div class="rail-brand-title">Project Olympia</div>
+      <div class="rail-brand-sub" id="rail-phase-label">Phase 0</div>
+    </div>
+
+    <div class="rail-section">
+      <div class="rail-label">Today</div>
+      <div id="nav-today"></div>
+    </div>
+
+    <div class="rail-divider"></div>
+
+    <div class="rail-section">
+      <div class="rail-label">Documents</div>
+      <div id="nav-docs"></div>
+    </div>
+
+    <div class="rail-divider"></div>
+
+    <div class="rail-section">
+      <div class="rail-label">System</div>
+      <div id="nav-system"></div>
+    </div>
+
+    <div class="rail-footer">
+      <div class="mode-dial">
+        <span class="mode-dial-label" id="mode-dial-label">Light mode</span>
+        <button class="mode-dial-switch" id="mode-dial-switch" data-on="false" aria-label="Toggle dark mode">
+          <span class="mode-dial-knob"></span>
+        </button>
+      </div>
+    </div>
+  </nav>
+
+  <div class="main">
+    <div class="topbar">
+      <button class="topbar-burger" id="burger" aria-label="Open menu"><i class="ti ti-menu-2" style="font-size:20px"></i></button>
+      <div class="topbar-title" id="topbar-title"><i class="ti ti-stamp"></i> Project Olympia</div>
+      <div style="width:32px"></div>
+    </div>
+    <main id="view" class="content"></main>
+  </div>
+</div>
+
+<script src="core.js"></script>
+<script src="planner_data.js"></script>
+<script src="data_docs.js"></script>
+<script src="fs.js"></script>
+<script src="views.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
