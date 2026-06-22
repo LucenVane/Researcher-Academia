@@ -9,12 +9,29 @@
   'use strict';
   const O = window.Olympia;
 
+  // ---------------- streak calculation ----------------
+  // Counts consecutive days (ending today) that have a saved entry.
+  // Takes the already-loaded entries array as a parameter rather than
+  // calling O.loadAllEntries() itself — that function is async (it
+  // talks to Firestore) and this stays a pure, synchronous formatter,
+  // matching the rest of views.js.
+  function calculateStreak(allEntries) {
+    const dates = new Set(allEntries.map(e => e.date));
+    let count = 0;
+    let cursor = new Date();
+    for (;;) {
+      const iso = cursor.getFullYear() + '-' + String(cursor.getMonth() + 1).padStart(2, '0') + '-' + String(cursor.getDate()).padStart(2, '0');
+      if (dates.has(iso)) { count++; cursor.setDate(cursor.getDate() - 1); }
+      else break;
+    }
+    return count;
+  }
+
   // ---------------- HOME ----------------
-  function renderHome() {
-    const today = O.getEntryForToday();
+  function renderHome(today, allEntries) {
     const gatesToday = today ? Object.values(today.gates || {}).filter(Boolean).length : 0;
-    const allEntries = O.loadAllEntries();
     const totalGatesEver = O.GATES.filter(g => allEntries.some(e => e.gates && e.gates[g.key])).length;
+    const streak = calculateStreak(allEntries);
 
     const docCards = O.DOC_ORDER.map(id => {
       const d = O.DOCS[id];
@@ -30,7 +47,10 @@
 
     return `
       <div class="eyebrow">${O.todayDisplay()}</div>
-      <h1 class="page-title">Project Olympia</h1>
+      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px">
+        <h1 class="page-title" style="margin-bottom:0">Project Olympia</h1>
+        ${streak > 0 ? `<span style="font-size:11.5px;font-weight:500;color:var(--signal);background:var(--signal-soft);padding:3px 10px;border-radius:100px;display:inline-flex;align-items:center;gap:4px"><i class="ti ti-flame" style="font-size:12px"></i>${streak}-day streak</span>` : ''}
+      </div>
       <p class="page-sub">A private, lifelong research institution across five pillars. Six governing documents, one daily practice.</p>
 
       <div class="card card-pad" style="display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:28px;flex-wrap:wrap">
@@ -108,12 +128,13 @@
   }
 
   // ---------------- PLANNER ----------------
-  function renderPlanner(entry) {
+  function renderPlanner(entry, allEntries) {
     const e = entry;
     const activeObjs = O.PILLARS.filter(p => e.activePillars.includes(p.id));
     const relevantGates = O.GATES.filter(g => g.pillar === null || e.activePillars.includes(g.pillar));
     const methodsDone = Object.values(e.methods).filter(Boolean).length;
     const gatesDoneToday = Object.values(e.gates).filter(Boolean).length;
+    const streak = calculateStreak(allEntries);
 
     const pillarChips = O.PILLARS.map(p => {
       const active = e.activePillars.includes(p.id);
@@ -159,7 +180,7 @@
 
     const gateRows = relevantGates.map(g => {
       const checkedToday = !!e.gates[g.key];
-      const passedHistorically = O.loadAllEntries().some(en => en.gates && en.gates[g.key] && en.date !== e.date);
+      const passedHistorically = allEntries.some(en => en.gates && en.gates[g.key] && en.date !== e.date);
       return `
         <button class="gate-row ${checkedToday ? 'done' : ''}" data-toggle-gate="${g.key}">
           <span class="gate-check">${checkedToday ? '<i class="ti ti-check"></i>' : ''}</span>
@@ -182,7 +203,10 @@
       <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:6px">
         <div>
           <div class="eyebrow">Project Olympia · Phase 0</div>
-          <h1 class="page-title" style="margin-bottom:0">Daily Learning Log</h1>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <h1 class="page-title" style="margin-bottom:0">Daily Learning Log</h1>
+            ${streak > 0 ? `<span style="font-size:11.5px;font-weight:500;color:var(--signal);background:var(--signal-soft);padding:3px 10px;border-radius:100px;display:inline-flex;align-items:center;gap:4px"><i class="ti ti-flame" style="font-size:12px"></i>${streak}-day streak</span>` : ''}
+          </div>
         </div>
       </div>
       <p class="page-sub">The date is fixed to today and cannot be edited, to keep the archive an honest record.</p>
@@ -277,7 +301,7 @@
       </div>
 
       <div class="status-bar">
-        <div class="status-text"><strong>${gatesDoneToday}</strong> gates today · <strong>${methodsDone}</strong> methods · archive: <strong>${O.loadAllEntries().length}</strong> day(s)</div>
+        <div class="status-text"><strong>${gatesDoneToday}</strong> gates today · <strong>${methodsDone}</strong> methods · archive: <strong>${allEntries.length}</strong> day(s)</div>
         <div style="display:flex;align-items:center;gap:8px">
           <span class="save-indicator" id="save-indicator"></span>
           <button class="btn" data-nav="archive"><i class="ti ti-history"></i> archive</button>
@@ -287,8 +311,8 @@
   }
 
   // ---------------- ARCHIVE ----------------
-  function renderArchive() {
-    const all = [...O.loadAllEntries()].reverse();
+  function renderArchive(allEntries) {
+    const all = [...allEntries].reverse();
     const rows = all.map(e => {
       const eGates = Object.values(e.gates || {}).filter(Boolean).length;
       const pillarTags = (e.activePillars || []).map(id => O.PILLARS.find(p => p.id === id)?.tag).filter(Boolean);
@@ -433,6 +457,48 @@
     `;
   }
 
+  // ---------------- AUTH SCREEN ----------------
+  // Gates the entire app. Plain email/password — deliberately avoiding
+  // third-party login providers to keep this self-contained and free,
+  // with no dependency beyond the Firebase project you create yourself.
+  function renderAuth(mode, errorMsg) {
+    const isSignup = mode === 'signup';
+    return `
+      <div style="max-width:380px;margin:64px auto 0">
+        <div style="text-align:center;margin-bottom:28px">
+          <div style="width:44px;height:44px;border-radius:11px;background:var(--signal);display:flex;align-items:center;justify-content:center;margin:0 auto 14px">
+            <i class="ti ti-stamp" style="color:#fff;font-size:22px"></i>
+          </div>
+          <h1 class="page-title" style="margin-bottom:4px">Project Olympia</h1>
+          <p style="font-size:12.5px;color:var(--text-tertiary)">${isSignup ? 'Create your account to sync across devices' : 'Sign in to access your archive'}</p>
+        </div>
+
+        <div class="card card-pad">
+          ${errorMsg ? `<div class="fs-status" style="color:var(--danger);background:var(--danger-bg);border-color:transparent;margin-bottom:14px"><i class="ti ti-alert-circle"></i> ${escapeHtml(errorMsg)}</div>` : ''}
+          <label class="field-label">Email</label>
+          <input type="email" class="field-input" id="auth-email" placeholder="you@example.com" style="margin-bottom:12px" autocomplete="email">
+          <label class="field-label">Password</label>
+          <input type="password" class="field-input" id="auth-password" placeholder="${isSignup ? 'At least 6 characters' : '••••••••'}" style="margin-bottom:16px" autocomplete="${isSignup ? 'new-password' : 'current-password'}">
+          <button class="btn btn-primary" data-action="${isSignup ? 'do-signup' : 'do-signin'}" style="width:100%;justify-content:center;padding:12px;margin-bottom:10px">
+            ${isSignup ? 'Create account' : 'Sign in'}
+          </button>
+          ${!isSignup ? `<button class="btn" data-action="do-reset-password" style="width:100%;justify-content:center;padding:10px;font-size:11.5px">Forgot password?</button>` : ''}
+        </div>
+
+        <div style="text-align:center;margin-top:16px;font-size:12.5px;color:var(--text-tertiary)">
+          ${isSignup
+            ? `Already have an account? <button data-action="show-signin" style="background:none;border:none;color:var(--signal);font-weight:500;padding:0">Sign in</button>`
+            : `New here? <button data-action="show-signup" style="background:none;border:none;color:var(--signal);font-weight:500;padding:0">Create an account</button>`
+          }
+        </div>
+
+        <div style="margin-top:28px;font-size:11px;color:var(--text-tertiary);text-align:center;line-height:1.6">
+          Your account exists only in your own Firebase project.<br>No one else can access it — not even the developer of this app.
+        </div>
+      </div>
+    `;
+  }
+
   // ---------------- helpers ----------------
   function escapeHtml(s) {
     return (s || '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
@@ -443,7 +509,7 @@
 
   window.Olympia = window.Olympia || {};
   Object.assign(window.Olympia, {
-    renderHome, renderDoc, renderPlanner, renderArchive, renderAnki, renderQuiz, renderSettings,
+    renderHome, renderDoc, renderPlanner, renderArchive, renderAnki, renderQuiz, renderSettings, renderAuth,
     escapeHtml, escapeAttr,
   });
 })();

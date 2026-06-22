@@ -295,6 +295,15 @@ textarea::placeholder, input::placeholder{ color: var(--text-tertiary); }
 .fs-status.ok{ color: var(--success); background: var(--success-bg); border-color: transparent; }
 .fs-status.warn{ color: var(--text-secondary); }
 
+.account-pill{
+  display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 9px;
+  background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.10); font-size: 11px;
+}
+.account-pill .dot{ width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+.account-pill .email{ color: var(--rail-text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.account-pill button{ background: transparent; border: none; color: var(--rail-text-dim); padding: 2px; flex-shrink: 0; }
+.account-pill button:hover{ color: var(--rail-text); }
+
 ::-webkit-scrollbar{ width: 7px; height: 7px; }
 ::-webkit-scrollbar-thumb{ background: var(--border-strong); border-radius: 4px; }
 .rail::-webkit-scrollbar-thumb{ background: rgba(255,255,255,0.14); }
@@ -331,6 +340,8 @@ textarea::placeholder, input::placeholder{ color: var(--text-tertiary); }
 
 <div id="scrim" class="scrim"></div>
 
+<div id="auth-screen" style="display:none"></div>
+
 <div class="app">
   <nav class="rail" id="rail">
     <div class="rail-brand">
@@ -359,6 +370,7 @@ textarea::placeholder, input::placeholder{ color: var(--text-tertiary); }
     </div>
 
     <div class="rail-footer">
+      <div id="account-status" style="margin-bottom:10px"></div>
       <div class="mode-dial">
         <span class="mode-dial-label" id="mode-dial-label">Light mode</span>
         <button class="mode-dial-switch" id="mode-dial-switch" data-on="false" aria-label="Toggle dark mode">
@@ -377,6 +389,13 @@ textarea::placeholder, input::placeholder{ color: var(--text-tertiary); }
     <main id="view" class="content"></main>
   </div>
 </div>
+
+<!-- Firebase — Auth + Firestore only (smallest bundle that supports this app) -->
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+<!-- Your project's keys — see firebase-config.js and SETUP.md -->
+<script src="firebase-config.js"></script>
 
 <script src="core.js"></script>
 <script src="planner_data.js"></script>

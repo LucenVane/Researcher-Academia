@@ -1,7 +1,11 @@
 /* ============================================================
-   PROJECT OLYMPIA — APP CONTROLLER
-   Routing + event delegation. No framework: explicit, auditable,
-   and loads instantly offline.
+   PROJECT OLYMPIA — APP CONTROLLER (v2 — cloud-backed)
+   Routing + event delegation. Every call into O.saveEntry /
+   O.loadAllEntries / O.deleteEntry / O.getEntryForToday is now
+   async (they talk to Firestore) — every call site below awaits
+   them explicitly. This file was rewritten in full rather than
+   patched, since sync→async conversions are exactly the kind of
+   change that silently breaks call sites if done piecemeal.
    ============================================================ */
 
 (function () {
@@ -10,10 +14,12 @@
 
   // ---------------- state ----------------
   let route = { view: 'home', params: {} };
-  let currentEntry = O.getEntryForToday() || O.emptyEntry();   // date locked at creation
+  let currentEntry = O.emptyEntry();   // real entry loaded async after auth resolves, see boot()
   let saveTimer = null;
-  let quizCards = [];          // session-only scratch list for building an Anki export / quiz
-  let quizState = null;        // { idx, revealed, score, cards }
+  let quizCards = [];
+  let quizState = null;
+  let authMode = 'signin';             // 'signin' | 'signup'
+  let authError = '';
   let fsState = {
     obsidian: { linked: false, needsPermission: false, name: '' },
     canon: { linked: false, needsPermission: false, name: '' },
@@ -22,6 +28,7 @@
   const viewEl = document.getElementById('view');
   const railEl = document.getElementById('rail');
   const scrimEl = document.getElementById('scrim');
+  const appShell = document.querySelector('.app');
 
   // ---------------- theme ----------------
   function applyTheme(t) {
@@ -31,13 +38,30 @@
     O.setTheme(t);
   }
 
+  // ---------------- account status pill (rail footer) ----------------
+  function renderAccountStatus() {
+    const el = document.getElementById('account-status');
+    if (!el) return;
+    if (!O.isSignedIn()) { el.innerHTML = ''; return; }
+    const user = O.getUser();
+    const online = navigator.onLine;
+    el.innerHTML = `
+      <div class="account-pill">
+        <span class="dot" style="background:${online ? 'var(--success)' : 'var(--text-tertiary)'}"></span>
+        <span class="email" title="${user.email}">${user.email}</span>
+        <button data-action="sign-out" title="Sign out"><i class="ti ti-logout" style="font-size:14px"></i></button>
+      </div>`;
+  }
+  window.addEventListener('online', renderAccountStatus);
+  window.addEventListener('offline', renderAccountStatus);
+
   // ---------------- nav rendering ----------------
   function renderNav() {
     document.getElementById('nav-today').innerHTML = `
       <button class="rail-link ${route.view==='home'?'active':''}" data-nav="home"><i class="ti ti-home"></i> Overview</button>
       <button class="rail-link ${route.view==='planner'?'active':''}" data-nav="planner"><i class="ti ti-pencil"></i> Daily log</button>
       <button class="rail-link ${route.view==='archive'?'active':''}" data-nav="archive"><i class="ti ti-history"></i> Archive</button>
-      <button class="rail-link ${route.view==='anki'?'active':''}" data-nav="anki"><i class="ti ti-cards"></i> Anki tools</button>
+      <button class="rail-link ${route.view==='anki'||route.view==='quiz'?'active':''}" data-nav="anki"><i class="ti ti-cards"></i> Quiz & Anki export</button>
     `;
     document.getElementById('nav-docs').innerHTML = O.DOC_ORDER.map(id => {
       const d = O.DOCS[id];
@@ -48,6 +72,7 @@
       <button class="rail-link ${route.view==='settings'?'active':''}" data-nav="settings"><i class="ti ti-settings"></i> Settings</button>
     `;
     document.getElementById('topbar-title').innerHTML = `<i class="ti ti-stamp"></i> ${pageTitle()}`;
+    renderAccountStatus();
   }
 
   function pageTitle() {
@@ -61,19 +86,30 @@
   }
 
   // ---------------- routing ----------------
-  function navigate(view, params) {
+  async function navigate(view, params) {
     route = { view, params: params || {} };
     closeMobileNav();
-    render();
+    await render();
     window.scrollTo({ top: 0, behavior: 'instant' in window ? 'instant' : 'auto' });
   }
 
-  function render() {
+  async function render() {
     renderNav();
-    if (route.view === 'home') viewEl.innerHTML = O.renderHome();
+
+    // Pre-fetch entries once for any view that needs them.
+    // Views themselves are pure synchronous formatters — they receive
+    // data as parameters and never call async storage functions directly.
+    // This is the single async boundary between storage and rendering.
+    const needsEntries = ['home', 'planner', 'archive'].includes(route.view);
+    const allEntries = needsEntries ? (await O.loadAllEntries()) : [];
+
+    if (route.view === 'home') {
+      const today = allEntries.find(e => e.date === O.todayISO()) || null;
+      viewEl.innerHTML = O.renderHome(today, allEntries);
+    }
     else if (route.view === 'doc') viewEl.innerHTML = O.renderDoc(route.params.id, route.params.section, route.params.q);
-    else if (route.view === 'planner') viewEl.innerHTML = O.renderPlanner(currentEntry);
-    else if (route.view === 'archive') viewEl.innerHTML = O.renderArchive();
+    else if (route.view === 'planner') viewEl.innerHTML = O.renderPlanner(currentEntry, allEntries);
+    else if (route.view === 'archive') viewEl.innerHTML = O.renderArchive(allEntries);
     else if (route.view === 'anki') viewEl.innerHTML = O.renderAnki(quizCards);
     else if (route.view === 'quiz') viewEl.innerHTML = O.renderQuiz(quizState.cards, quizState.idx, quizState.revealed, quizState.score);
     else if (route.view === 'settings') viewEl.innerHTML = O.renderSettings(fsState);
@@ -89,10 +125,9 @@
     scrimEl.classList.remove('open');
   }
 
-  // ---------------- entry persistence ----------------
-  function persistEntry(showIndicator) {
-    currentEntry = O.saveEntry(currentEntry);
-    O.loadAllEntries(); // no-op read, kept for clarity of intent
+  // ---------------- entry persistence (async, awaited everywhere) ----------------
+  async function persistEntry(showIndicator) {
+    currentEntry = (await O.saveEntry(currentEntry)).find(e => e.date === currentEntry.date) || currentEntry;
     if (showIndicator !== false) flashSaveIndicator();
   }
   function debouncedSave() {
@@ -105,10 +140,9 @@
     const ind = document.getElementById('save-indicator');
     if (!ind) return;
     ind.style.color = 'var(--success)';
-    ind.innerHTML = `<i class="ti ti-circle-check"></i> saved`;
+    ind.innerHTML = `<i class="ti ti-circle-check"></i> synced`;
   }
 
-  // ---------------- field update helpers ----------------
   function setEntryField(path, value) {
     const parts = path.split('.');
     if (parts.length === 1) currentEntry[parts[0]] = value;
@@ -116,15 +150,118 @@
   }
 
   // ============================================================
-  // EVENT DELEGATION — single listener tree, kept legible by
-  // routing on data-attributes rather than scattering handlers.
+  // AUTH FLOW — gates the entire app
+  // ============================================================
+  function showAuthScreen() {
+    appShell.style.display = 'none';
+    document.getElementById('auth-screen').style.display = 'block';
+    document.getElementById('auth-screen').innerHTML = `<div class="content">${O.renderAuth(authMode, authError)}</div>`;
+  }
+  function hideAuthScreen() {
+    document.getElementById('auth-screen').style.display = 'none';
+    appShell.style.display = 'flex';
+  }
+
+  async function handleAuthAction(action, el) {
+    const emailEl = document.getElementById('auth-email');
+    const passEl = document.getElementById('auth-password');
+    const email = emailEl ? emailEl.value.trim() : '';
+    const password = passEl ? passEl.value : '';
+
+    if (action === 'show-signup') { authMode = 'signup'; authError = ''; showAuthScreen(); return; }
+    if (action === 'show-signin') { authMode = 'signin'; authError = ''; showAuthScreen(); return; }
+
+    if (action === 'do-signup') {
+      if (!email || !password) { authError = 'Enter an email and password.'; showAuthScreen(); return; }
+      if (password.length < 6) { authError = 'Password must be at least 6 characters.'; showAuthScreen(); return; }
+      try {
+        await O.signUp(email, password);
+        // onAuthStateChanged listener in core.js handles the rest (migration, boot)
+      } catch (e) {
+        authError = friendlyAuthError(e);
+        showAuthScreen();
+      }
+      return;
+    }
+    if (action === 'do-signin') {
+      if (!email || !password) { authError = 'Enter your email and password.'; showAuthScreen(); return; }
+      try {
+        await O.signIn(email, password);
+      } catch (e) {
+        authError = friendlyAuthError(e);
+        showAuthScreen();
+      }
+      return;
+    }
+    if (action === 'do-reset-password') {
+      if (!email) { authError = 'Enter your email above first, then click this again.'; showAuthScreen(); return; }
+      try {
+        await O.resetPassword(email);
+        authError = '';
+        alert('Password reset email sent. Check your inbox.');
+      } catch (e) {
+        authError = friendlyAuthError(e);
+        showAuthScreen();
+      }
+      return;
+    }
+    if (action === 'sign-out') {
+      if (confirm('Sign out? You can sign back in any time — nothing is deleted.')) {
+        await O.signOutUser();
+      }
+      return;
+    }
+  }
+
+  function friendlyAuthError(e) {
+    const code = e.code || '';
+    if (code.includes('email-already-in-use')) return 'An account already exists with that email. Try signing in instead.';
+    if (code.includes('invalid-email')) return 'That email address looks invalid.';
+    if (code.includes('weak-password')) return 'Password must be at least 6 characters.';
+    if (code.includes('user-not-found') || code.includes('wrong-password') || code.includes('invalid-credential')) return 'Incorrect email or password.';
+    if (code.includes('network-request-failed')) return 'No network connection — check your internet and try again.';
+    if (code.includes('too-many-requests')) return 'Too many attempts. Wait a moment and try again.';
+    return e.message || 'Something went wrong. Please try again.';
+  }
+
+  // ============================================================
+  // BOOT SEQUENCE
+  // ============================================================
+  async function boot() {
+    applyTheme(O.getTheme());
+
+    O.initAuthListener(async (user) => {
+      if (!user) {
+        showAuthScreen();
+        return;
+      }
+      // signed in — load real data and show the app
+      hideAuthScreen();
+      currentEntry = (await O.getEntryForToday()) || O.emptyEntry();
+      await render();
+    });
+
+    // until auth resolves for the first time, show a minimal loading state
+    // rather than a flash of the wrong screen
+    document.getElementById('auth-screen').innerHTML = `
+      <div class="content" style="display:flex;align-items:center;justify-content:center;min-height:60vh">
+        <div style="text-align:center;color:var(--text-tertiary);font-size:13px">
+          <i class="ti ti-loader-2" style="font-size:22px;display:block;margin-bottom:10px"></i>
+          Connecting…
+        </div>
+      </div>`;
+    document.getElementById('auth-screen').style.display = 'block';
+    appShell.style.display = 'none';
+  }
+
+  // ============================================================
+  // EVENT DELEGATION
   // ============================================================
 
   document.addEventListener('click', async (ev) => {
     const t = ev.target.closest('[data-nav], [data-jump], [data-action], [data-toggle-pillar], [data-toggle-method], [data-toggle-gate], [data-remove-attachment], [data-delete-entry], [data-open-entry], [data-remove-qcard]');
     if (!t) return;
 
-    // ---- navigation ----
     if (t.dataset.nav) {
       ev.preventDefault();
       navigate(t.dataset.nav, { id: t.dataset.id, section: t.dataset.section });
@@ -140,39 +277,35 @@
       return;
     }
 
-    // ---- pillar / method / gate toggles (planner) ----
     if (t.dataset.togglePillar) {
       const id = t.dataset.togglePillar;
       const i = currentEntry.activePillars.indexOf(id);
       if (i >= 0) currentEntry.activePillars.splice(i, 1); else currentEntry.activePillars.push(id);
-      persistEntry(false);
-      render();
+      await persistEntry(false);
+      await render();
       return;
     }
     if (t.dataset.toggleMethod) {
-      const k = t.dataset.toggleMethod;
-      currentEntry.methods[k] = !currentEntry.methods[k];
-      persistEntry(false);
-      render();
+      currentEntry.methods[t.dataset.toggleMethod] = !currentEntry.methods[t.dataset.toggleMethod];
+      await persistEntry(false);
+      await render();
       return;
     }
     if (t.dataset.toggleGate) {
-      const k = t.dataset.toggleGate;
-      currentEntry.gates[k] = !currentEntry.gates[k];
-      persistEntry(false);
-      render();
+      currentEntry.gates[t.dataset.toggleGate] = !currentEntry.gates[t.dataset.toggleGate];
+      await persistEntry(false);
+      await render();
       return;
     }
     if (t.dataset.removeAttachment !== undefined) {
       currentEntry.attachments.splice(Number(t.dataset.removeAttachment), 1);
-      persistEntry(false);
-      render();
+      await persistEntry(false);
+      await render();
       return;
     }
 
-    // ---- archive ----
     if (t.dataset.openEntry) {
-      const all = O.loadAllEntries();
+      const all = await O.loadAllEntries();
       const found = all.find(e => e.date === t.dataset.openEntry);
       if (found) { currentEntry = found; navigate('planner'); }
       return;
@@ -180,28 +313,29 @@
     if (t.dataset.deleteEntry) {
       ev.stopPropagation();
       if (confirm(`Delete the archived entry for ${t.dataset.deleteEntry}? This cannot be undone.`)) {
-        O.deleteEntry(t.dataset.deleteEntry);
+        await O.deleteEntry(t.dataset.deleteEntry);
         if (currentEntry.date === t.dataset.deleteEntry) currentEntry = O.emptyEntry();
-        render();
+        await render();
       }
       return;
     }
 
-    // ---- quiz card list editing ----
     if (t.dataset.removeQcard !== undefined) {
       quizCards.splice(Number(t.dataset.removeQcard), 1);
-      render();
+      await render();
       return;
     }
 
-    // ---- general actions ----
     if (t.dataset.action) {
-      await handleAction(t.dataset.action, t);
+      if (['do-signin','do-signup','do-reset-password','sign-out','show-signin','show-signup'].includes(t.dataset.action)) {
+        await handleAuthAction(t.dataset.action, t);
+      } else {
+        await handleAction(t.dataset.action, t);
+      }
       return;
     }
   });
 
-  // text input delegation (debounced save on every keystroke)
   document.addEventListener('input', (ev) => {
     const el = ev.target;
     if (el.id === 'f-day') { setEntryField('day', el.value); debouncedSave(); }
@@ -237,16 +371,11 @@
     }
   });
 
-  document.addEventListener('change', (ev) => {
-    const el = ev.target;
-    if (el.id === 'f-energy' || el.dataset.failure) { /* handled in input already for most browsers; safe no-op */ }
-  });
-
-  // ---------------- action handlers ----------------
+  // ---------------- general action handlers ----------------
   async function handleAction(action, el) {
     if (action === 'add-quiz-card') {
       quizCards.push({ front: '', back: '' });
-      if (route.view !== 'anki') navigate('anki'); else render();
+      if (route.view !== 'anki') navigate('anki'); else await render();
       return;
     }
     if (action === 'export-anki') {
@@ -263,17 +392,12 @@
       navigate('quiz');
       return;
     }
-    if (action === 'reveal-quiz') {
-      quizState.revealed = true;
-      render();
-      return;
-    }
+    if (action === 'reveal-quiz') { quizState.revealed = true; await render(); return; }
     if (action === 'quiz-answer') {
-      const correct = el.dataset.correct === 'true';
-      if (correct) quizState.score++;
+      if (el.dataset.correct === 'true') quizState.score++;
       quizState.idx++;
       quizState.revealed = false;
-      render();
+      await render();
       return;
     }
 
@@ -281,18 +405,15 @@
       const text = prompt('Write your note:');
       if (text && text.trim()) {
         currentEntry.attachments.push({ name: 'Note — ' + new Date().toLocaleTimeString(), kind: 'note', text, addedAt: new Date().toISOString() });
-        persistEntry();
-        render();
+        await persistEntry();
+        await render();
       }
       return;
     }
-    if (action === 'attach-image') {
-      document.getElementById('image-input').click();
-      return;
-    }
+    if (action === 'attach-image') { document.getElementById('image-input').click(); return; }
 
     if (action === 'export-archive') {
-      const all = O.loadAllEntries();
+      const all = await O.loadAllEntries();
       const blob = new Blob([JSON.stringify(all, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -302,9 +423,10 @@
       return;
     }
     if (action === 'clear-all') {
-      if (confirm('This permanently deletes every saved entry on this device. This cannot be undone. Continue?')) {
+      if (confirm('This permanently deletes every saved entry in your account. This cannot be undone. Continue?')) {
         if (confirm('Really sure? Consider exporting your archive first. Delete everything now?')) {
-          O.Store.remove(O.LS.ENTRIES);
+          const all = await O.loadAllEntries();
+          for (const e of all) await O.deleteEntry(e.date);
           currentEntry = O.emptyEntry();
           navigate('home');
         }
@@ -312,7 +434,7 @@
       return;
     }
 
-    // ---- filesystem actions ----
+    // ---- filesystem actions (unchanged from local-only build) ----
     if (action === 'link-obsidian' || action === 'reconfirm-obsidian') {
       try {
         let handle;
@@ -325,18 +447,14 @@
           handle = await O.FS.pickDirectory('obsidian');
         }
         fsState.obsidian = { linked: true, needsPermission: false, name: handle.name };
-        render();
+        await render();
       } catch (e) {
         if (e.message === 'UNSUPPORTED') alert('Folder linking requires Chrome, Edge, or Opera on desktop.');
         else if (e.name !== 'AbortError') alert('Could not access folder: ' + e.message);
       }
       return;
     }
-    if (action === 'unlink-obsidian') {
-      fsState.obsidian = { linked: false, needsPermission: false, name: '' };
-      render();
-      return;
-    }
+    if (action === 'unlink-obsidian') { fsState.obsidian = { linked: false, needsPermission: false, name: '' }; await render(); return; }
     if (action === 'link-canon' || action === 'reconfirm-canon') {
       try {
         let handle;
@@ -349,18 +467,14 @@
           handle = await O.FS.pickDirectory('canon');
         }
         fsState.canon = { linked: true, needsPermission: false, name: handle.name };
-        render();
+        await render();
       } catch (e) {
         if (e.message === 'UNSUPPORTED') alert('Folder linking requires Chrome, Edge, or Opera on desktop.');
         else if (e.name !== 'AbortError') alert('Could not access folder: ' + e.message);
       }
       return;
     }
-    if (action === 'unlink-canon') {
-      fsState.canon = { linked: false, needsPermission: false, name: '' };
-      render();
-      return;
-    }
+    if (action === 'unlink-canon') { fsState.canon = { linked: false, needsPermission: false, name: '' }; await render(); return; }
     if (action === 'browse-canon') {
       try {
         const stored = await O.FS.getDirectory('canon');
@@ -372,22 +486,19 @@
             items.map(it => `<div class="archive-row"><span style="font-size:12.5px"><i class="ti ${it.kind==='directory'?'ti-folder':'ti-file-text'}" style="margin-right:8px;color:var(--text-tertiary)"></i>${O.escapeHtml(it.name)}</span></div>`).join('') +
             `</div>`;
         }
-      } catch (e) {
-        alert('Could not browse folder: ' + e.message);
-      }
+      } catch (e) { alert('Could not browse folder: ' + e.message); }
       return;
     }
   }
 
-  // image attachment input
   document.addEventListener('change', (ev) => {
     if (ev.target.id === 'image-input' && ev.target.files[0]) {
       const file = ev.target.files[0];
       const reader = new FileReader();
-      reader.onload = () => {
+      reader.onload = async () => {
         currentEntry.attachments.push({ name: file.name, kind: 'image', dataUrl: reader.result, addedAt: new Date().toISOString() });
-        persistEntry();
-        render();
+        await persistEntry();
+        await render();
       };
       reader.readAsDataURL(file);
     }
@@ -406,7 +517,14 @@
   });
   scrimEl.addEventListener('click', closeMobileNav);
 
+  // ---------------- enter key submits auth forms ----------------
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' && (ev.target.id === 'auth-email' || ev.target.id === 'auth-password')) {
+      const btn = document.querySelector('[data-action="do-signin"], [data-action="do-signup"]');
+      if (btn) btn.click();
+    }
+  });
+
   // ---------------- init ----------------
-  applyTheme(O.getTheme());
-  render();
+  boot();
 })();

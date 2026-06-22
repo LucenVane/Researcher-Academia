@@ -13,7 +13,7 @@ const DOCS = {
     num: '01',
     title: 'Constitution',
     subtitle: 'The permanent foundation',
-    icon: 'ti-stamp',
+    icon: 'ti-gavel',
     color: '#1C1B19',
     summary: 'Defines what Project Olympia is, why it exists, and the philosophical principles every other document depends on.',
     sections: [
